@@ -331,22 +331,22 @@
       <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
         <div>
           <h2 class="text-base font-bold text-slate-900">Tren Progresif Kandidat</h2>
-          <p id="trendSubtitle" class="text-xs text-slate-500">Akumulasi kandidat dari waktu ke waktu berdasarkan tanggal di logbook</p>
+          <p id="trendSubtitle" class="text-xs text-slate-500">Akumulasi kandidat per bulan berdasarkan tanggal di logbook</p>
         </div>
         <div class="flex flex-wrap items-center gap-2">
           <div class="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-medium">
             <button id="btnTrendCum" type="button" onclick="setTrendMode('cumulative')" class="px-2.5 py-1 rounded-lg bg-white text-slate-900 shadow-2xs cursor-pointer">Kumulatif</button>
-            <button id="btnTrendPeriod" type="button" onclick="setTrendMode('period')" class="px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 cursor-pointer">Per Periode</button>
-          </div>
-          <div class="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-medium">
-            <button id="btnTrendDay" type="button" onclick="setTrendGranularity('day')" class="px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 cursor-pointer">Harian</button>
-            <button id="btnTrendWeek" type="button" onclick="setTrendGranularity('week')" class="px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 cursor-pointer">Mingguan</button>
-            <button id="btnTrendMonth" type="button" onclick="setTrendGranularity('month')" class="px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 cursor-pointer">Bulanan</button>
+            <button id="btnTrendPeriod" type="button" onclick="setTrendMode('period')" class="px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 cursor-pointer">Per Bulan</button>
           </div>
         </div>
       </div>
       <div class="relative h-[320px] w-full">
         <canvas id="trendChartCanvas"></canvas>
+      </div>
+      <div id="trendGrowthNote" class="mt-4 rounded-xl border border-indigo-100 bg-indigo-50/60 px-4 py-3"></div>
+      <div class="mt-4">
+        <h3 class="text-sm font-bold text-slate-900 mb-2">Pertumbuhan per Bulan</h3>
+        <div id="trendMonthlyTable" class="overflow-x-auto rounded-xl border border-slate-200"></div>
       </div>
       <p id="trendNote" class="hidden mt-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"></p>
     </section>
@@ -786,7 +786,6 @@
     let branchChart = null;
     let distributionChart = null;
     let trendChart = null;
-    let trendGranularity = null; // null = otomatis
     let trendMode = 'cumulative'; // 'cumulative' | 'period'
     let countdownInterval = null;
     let remainingSeconds = Math.floor(DEFAULT_AUTO_REFRESH_MS / 1000);
@@ -1563,7 +1562,7 @@
         items.push({ t, acc: isAcceptedResult(c.hasil), rej: isRejectedResult(c.hasil) });
       });
 
-      const empty = { labels: [], fullLabels: [], total: [], process: [], accepted: [], rejected: [], noDate, future, granularity: granularity || 'day', mode };
+      const empty = { starts: [], labels: [], fullLabels: [], total: [], process: [], accepted: [], rejected: [], noDate, future, granularity: granularity || 'day', mode };
       if (!items.length) return empty;
 
       const minT = Math.min(...items.map((i) => i.t));
@@ -1617,7 +1616,7 @@
         const cum = (arr) => { let s = 0; return arr.map((v) => (s += v)); };
         total = cum(tot); accepted = cum(acc); rejected = cum(rej); process = cum(process);
       }
-      return { labels, fullLabels, total, process, accepted, rejected, noDate, future, granularity: gran, mode };
+      return { starts, labels, fullLabels, total, process, accepted, rejected, noDate, future, granularity: gran, mode };
     }
 
     function setTrendMode(mode) {
@@ -1625,9 +1624,118 @@
       renderTrendChart(window.__filteredData || appState.candidates);
     }
 
-    function setTrendGranularity(g) {
-      trendGranularity = g;
-      renderTrendChart(window.__filteredData || appState.candidates);
+    /* ---------- Growth bulanan (dibanding bulan lalu) ---------- */
+    function trendPctChange(cur, prev) {
+      if (prev === 0) return cur === 0 ? 0 : null; // null = "Baru" (bulan lalu 0)
+      return ((cur - prev) / prev) * 100;
+    }
+
+    function fmtGrowth(g) {
+      if (g === null) return 'Baru';
+      const abs = Math.abs(g);
+      const txt = (Number.isInteger(abs) ? String(abs) : abs.toFixed(1)).replace('.', ',');
+      return g > 0 ? `+${txt}%` : g < 0 ? `-${txt}%` : '0%';
+    }
+
+    function isCurrentMonthStart(t) {
+      const now = new Date();
+      return t === Date.UTC(now.getFullYear(), now.getMonth(), 1);
+    }
+
+    function buildGrowthNotes(p) {
+      const n = p.labels.length;
+      if (n < 2) return ['Belum ada bulan pembanding. Catatan growth muncul setelah data mencakup minimal dua bulan.'];
+      const i = n - 1, pv = n - 2;
+      const L = p.labels[i], LP = p.labels[pv];
+      const sentence = (name, cur, prev) => {
+        const g = trendPctChange(cur, prev);
+        if (g === null) return `${name} ${L}: ${cur} kandidat, sedangkan ${LP} belum ada.`;
+        if (g === 0) return `${name} ${L}: ${cur} kandidat, sama dengan ${LP}.`;
+        const dir = g > 0 ? 'naik' : 'turun';
+        return `${name} ${L}: ${cur} kandidat, ${dir} ${fmtGrowth(g).slice(1)} dibanding ${LP} (${prev} kandidat).`;
+      };
+      const notes = [
+        sentence('Kandidat baru', p.total[i], p.total[pv]),
+        sentence('Lolos / Joint CRO', p.accepted[i], p.accepted[pv])
+      ];
+      if (n >= 3) {
+        const best = p.total.indexOf(Math.max(...p.total));
+        notes.push(`Bulan dengan kandidat baru terbanyak: ${p.labels[best]} (${p.total[best]} kandidat).`);
+      }
+      if (isCurrentMonthStart(p.starts[i])) {
+        const now = new Date();
+        notes.push(`Catatan: ${L} masih berjalan (data sampai ${now.getDate()} ${MONTH_SHORT_ID[now.getMonth()]}), jadi angkanya masih bisa bertambah.`);
+      }
+      return notes;
+    }
+
+    function buildGrowthRows(p) {
+      return p.labels.map((label, i) => {
+        const hasPrev = i > 0;
+        return {
+          label,
+          ongoing: isCurrentMonthStart(p.starts[i]),
+          baru: p.total[i],
+          growthBaru: hasPrev ? trendPctChange(p.total[i], p.total[i - 1]) : undefined,
+          lolos: p.accepted[i],
+          growthLolos: hasPrev ? trendPctChange(p.accepted[i], p.accepted[i - 1]) : undefined,
+          tidakLolos: p.rejected[i],
+          rasio: p.total[i] ? ((p.accepted[i] / p.total[i]) * 100).toFixed(1).replace('.', ',') + '%' : '-'
+        };
+      });
+    }
+
+    function growthBadgeHTML(g) {
+      if (g === undefined) return '<span class="text-slate-400">-</span>';
+      if (g === null) return '<span class="px-2 py-0.5 rounded-md text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">Baru</span>';
+      if (g > 0) return `<span class="px-2 py-0.5 rounded-md text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">&#9650; ${fmtGrowth(g)}</span>`;
+      if (g < 0) return `<span class="px-2 py-0.5 rounded-md text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">&#9660; ${fmtGrowth(g)}</span>`;
+      return '<span class="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200">= 0%</span>';
+    }
+
+    function renderTrendGrowth(data) {
+      const noteEl = document.getElementById('trendGrowthNote');
+      const tableEl = document.getElementById('trendMonthlyTable');
+      if (!noteEl || !tableEl) return;
+
+      const p = buildTrendSeries(data, 'month', 'period');
+      noteEl.innerHTML = `
+        <p class="text-xs font-bold text-indigo-800 mb-1.5">Catatan Growth dibanding Bulan Lalu</p>
+        <ul class="space-y-1 text-sm text-slate-700 list-disc pl-5">
+          ${buildGrowthNotes(p).map((t) => `<li>${escapeHTML(t)}</li>`).join('')}
+        </ul>`;
+
+      const rows = buildGrowthRows(p);
+      if (!rows.length) {
+        tableEl.innerHTML = '<div class="px-4 py-6 text-center text-sm text-slate-500">Belum ada data bertanggal.</div>';
+        return;
+      }
+      tableEl.innerHTML = `
+        <table class="min-w-full text-sm">
+          <thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
+            <tr>
+              <th class="text-left font-semibold px-4 py-2.5">Bulan</th>
+              <th class="text-center font-semibold px-3 py-2.5">Kandidat Baru</th>
+              <th class="text-center font-semibold px-3 py-2.5">vs Bulan Lalu</th>
+              <th class="text-center font-semibold px-3 py-2.5">Lolos / Joint</th>
+              <th class="text-center font-semibold px-3 py-2.5">vs Bulan Lalu</th>
+              <th class="text-center font-semibold px-3 py-2.5">Tidak Lolos</th>
+              <th class="text-center font-semibold px-3 py-2.5">Rasio Lolos</th>
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            ${rows.slice().reverse().map((r) => `
+              <tr class="hover:bg-slate-50/80">
+                <td class="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">${escapeHTML(r.label)}${r.ongoing ? ' <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">berjalan</span>' : ''}</td>
+                <td class="px-3 py-2.5 text-center font-semibold">${r.baru}</td>
+                <td class="px-3 py-2.5 text-center">${growthBadgeHTML(r.growthBaru)}</td>
+                <td class="px-3 py-2.5 text-center font-semibold text-emerald-700">${r.lolos}</td>
+                <td class="px-3 py-2.5 text-center">${growthBadgeHTML(r.growthLolos)}</td>
+                <td class="px-3 py-2.5 text-center text-rose-700">${r.tidakLolos}</td>
+                <td class="px-3 py-2.5 text-center">${r.rasio}</td>
+              </tr>`).join('')}
+          </tbody>
+        </table>`;
     }
 
     function renderTrendChart(data) {
@@ -1635,19 +1743,16 @@
       if (!canvas) return;
       if (trendChart) trendChart.destroy();
 
-      const series = buildTrendSeries(data, trendGranularity, trendMode);
+      const series = buildTrendSeries(data, 'month', trendMode);
 
       // tombol aktif
       const on = 'px-2.5 py-1 rounded-lg bg-white text-slate-900 shadow-2xs cursor-pointer';
       const off = 'px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 cursor-pointer';
       document.getElementById('btnTrendCum').className = trendMode === 'cumulative' ? on : off;
       document.getElementById('btnTrendPeriod').className = trendMode === 'period' ? on : off;
-      document.getElementById('btnTrendDay').className = series.granularity === 'day' ? on : off;
-      document.getElementById('btnTrendWeek').className = series.granularity === 'week' ? on : off;
-      document.getElementById('btnTrendMonth').className = series.granularity === 'month' ? on : off;
       document.getElementById('trendSubtitle').textContent = trendMode === 'cumulative'
-        ? 'Akumulasi kandidat dari waktu ke waktu berdasarkan tanggal di logbook'
-        : 'Jumlah kandidat baru pada setiap periode berdasarkan tanggal di logbook';
+        ? 'Akumulasi kandidat per bulan berdasarkan tanggal di logbook'
+        : 'Jumlah kandidat baru pada setiap bulan berdasarkan tanggal di logbook';
 
       const note = document.getElementById('trendNote');
       const notes = [];
@@ -1668,14 +1773,37 @@
         backgroundColor: color,
         borderWidth: 2.5,
         tension: 0.3,
-        pointRadius: manyPoints ? 0 : 3,
+        pointRadius: manyPoints ? 0 : 4,
         pointHoverRadius: 5,
         fill: false,
         ...extra
       });
 
+      const trendValuePlugin = {
+        id: 'trendValues',
+        afterDatasetsDraw(chart) {
+          const c = chart.ctx;
+          c.save();
+          c.font = '600 11px Inter, sans-serif';
+          c.textAlign = 'center';
+          [[0, '#4338ca', -10], [2, '#047857', 16]].forEach(([di, col, off]) => {
+            if (!chart.isDatasetVisible(di)) return;
+            c.fillStyle = col;
+            chart.getDatasetMeta(di).data.forEach((pt, i) => {
+              const v = chart.data.datasets[di].data[i];
+              if (di === 2 && !v) return;
+              c.fillText(String(v), pt.x, pt.y + off);
+            });
+          });
+          c.restore();
+        }
+      };
+
+      renderTrendGrowth(data);
+
       trendChart = new Chart(canvas.getContext('2d'), {
         type: 'line',
+        plugins: [trendValuePlugin],
         data: {
           labels: series.labels,
           datasets: [
@@ -2493,9 +2621,8 @@
 
       /* ---------- Slide: Tren Progresif ---------- */
       doc.addPage();
-      const trend = buildTrendSeries(data, trendGranularity, 'cumulative');
-      const granLabel = { day: 'Harian', week: 'Mingguan', month: 'Bulanan' }[trend.granularity] || '';
-      header('Tren Progresif Kandidat', `Kumulatif | ${granLabel}`);
+      const trend = buildTrendSeries(data, 'month', 'cumulative');
+      header('Tren Progresif Kandidat', 'Kumulatif | Per Bulan');
 
       const tSeries = [
         ['Total Kandidat', trend.total, PDF_C.indigo],
@@ -2568,6 +2695,56 @@
         doc.setFontSize(8);
         doc.text(`Catatan: ${tNotes.join(' dan ')} tidak ditampilkan pada grafik ini.`, M, H - 14);
       }
+
+      /* ---------- Slide: Pertumbuhan per Bulan ---------- */
+      doc.addPage();
+      const mp = buildTrendSeries(data, 'month', 'period');
+      header('Pertumbuhan per Bulan', 'Dibanding bulan lalu');
+      const gNotes = buildGrowthNotes(mp);
+      const boxH = 12 + gNotes.length * 7;
+      setFill([238, 242, 255]);
+      setDraw([199, 210, 254]);
+      doc.roundedRect(M, 30, W - 2 * M, boxH, 3, 3, 'FD');
+      setText(PDF_C.indigo);
+      doc.setFont('helvetica', 'bold');
+      doc.setFontSize(10);
+      doc.text('Catatan Growth', M + 6, 38);
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.5);
+      setText(PDF_C.ink);
+      gNotes.forEach((t, i) => {
+        setFill(PDF_C.indigo);
+        doc.circle(M + 8, 44 + i * 7 - 1, 0.9, 'F');
+        doc.text(pdfFit(doc, t, W - 2 * M - 22), M + 12, 44 + i * 7);
+      });
+
+      const gRows = buildGrowthRows(mp).slice(-8).reverse();
+      const gBody = gRows.length
+        ? gRows.map((r) => [
+            r.label + (r.ongoing ? ' (berjalan)' : ''), r.baru,
+            r.growthBaru === undefined ? '-' : fmtGrowth(r.growthBaru),
+            r.lolos, r.growthLolos === undefined ? '-' : fmtGrowth(r.growthLolos),
+            r.tidakLolos, r.rasio
+          ])
+        : [[{ content: 'Belum ada data bertanggal.', colSpan: 7, styles: { halign: 'center' } }]];
+      doc.autoTable({
+        startY: 30 + boxH + 6,
+        margin: { left: M, right: M },
+        head: [['Bulan', 'Kandidat Baru', 'vs Bulan Lalu', 'Lolos / Joint', 'vs Bulan Lalu', 'Tidak Lolos', 'Rasio Lolos']],
+        body: gBody,
+        theme: 'grid',
+        styles: { font: 'helvetica', fontSize: 9, cellPadding: 1.9, lineColor: PDF_C.line, lineWidth: 0.2, textColor: PDF_C.ink, halign: 'center' },
+        headStyles: { fillColor: PDF_C.indigo, textColor: PDF_C.white, fontStyle: 'bold', halign: 'center' },
+        columnStyles: { 0: { halign: 'left', fontStyle: 'bold' } },
+        alternateRowStyles: { fillColor: [248, 250, 252] },
+        didParseCell: (h) => {
+          if (h.section === 'body' && (h.column.index === 2 || h.column.index === 4) && typeof h.cell.raw === 'string') {
+            if (h.cell.raw.startsWith('+')) { h.cell.styles.textColor = PDF_C.green; h.cell.styles.fontStyle = 'bold'; }
+            else if (h.cell.raw.startsWith('-') && h.cell.raw.length > 1) { h.cell.styles.textColor = PDF_C.red; h.cell.styles.fontStyle = 'bold'; }
+            else if (h.cell.raw === 'Baru') { h.cell.styles.textColor = PDF_C.indigo; h.cell.styles.fontStyle = 'bold'; }
+          }
+        }
+      });
 
       /* ---------- Slide 4: Distribusi ---------- */
       doc.addPage();
