@@ -336,17 +336,17 @@
         <div class="flex flex-wrap items-center gap-2">
           <div class="inline-flex rounded-xl bg-slate-100 p-1 text-xs font-medium">
             <button id="btnTrendCum" type="button" onclick="setTrendMode('cumulative')" class="px-2.5 py-1 rounded-lg bg-white text-slate-900 shadow-2xs cursor-pointer">Kumulatif</button>
-            <button id="btnTrendPeriod" type="button" onclick="setTrendMode('period')" class="px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 cursor-pointer">Per Bulan</button>
+            <button id="btnTrendPeriod" type="button" onclick="setTrendMode('period')" class="px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 cursor-pointer">Per Hari</button>
           </div>
         </div>
       </div>
       <div class="relative h-[320px] w-full">
         <canvas id="trendChartCanvas"></canvas>
       </div>
-      <div id="trendGrowthNote" class="mt-4 rounded-xl border border-indigo-100 bg-indigo-50/60 px-4 py-3"></div>
-      <div class="mt-4">
-        <h3 class="text-sm font-bold text-slate-900 mb-2">Pertumbuhan per Bulan</h3>
-        <div id="trendMonthlyTable" class="overflow-x-auto rounded-xl border border-slate-200"></div>
+      <div class="mt-5">
+        <h3 id="trendGrowthTitle" class="text-sm font-bold text-slate-900 mb-2">Growth: Bulan Ini vs Bulan Lalu</h3>
+        <div id="trendGrowthCards" class="grid grid-cols-2 lg:grid-cols-4 gap-3"></div>
+        <div id="trendGrowthNote" class="mt-3 rounded-xl border border-indigo-100 bg-indigo-50/60 px-4 py-3"></div>
       </div>
       <p id="trendNote" class="hidden mt-3 text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"></p>
     </section>
@@ -1410,14 +1410,14 @@
         filterBadge.classList.add('hidden');
       }
 
-      const filtered = appState.candidates.filter((item) => {
+      const matches = (item, skipPeriod) => {
         if (branch !== 'ALL' && item.cabang !== branch) return false;
         if (bro !== 'ALL' && item.bro !== bro) return false;
         if (source !== 'ALL' && item.source !== source) return false;
         if (status !== 'ALL' && item.statusProgress !== status) return false;
         if (result !== 'ALL' && item.hasil !== result) return false;
 
-        if (year !== 'ALL' || month !== 'ALL') {
+        if (!skipPeriod && (year !== 'ALL' || month !== 'ALL')) {
           const parts = parseDateParts(item.tanggal);
           if (!parts) return false;
           if (year !== 'ALL' && parts.y !== Number(year)) return false;
@@ -1429,8 +1429,10 @@
           if (!haystack.includes(search)) return false;
         }
         return true;
-      });
+      };
 
+      const filtered = appState.candidates.filter((item) => matches(item, false));
+      window.__filteredNoPeriod = appState.candidates.filter((item) => matches(item, true));
       window.__filteredData = filtered;
       renderKPIs(filtered);
       renderBranchCards(filtered, branch);
@@ -1539,17 +1541,30 @@
     function renderCharts(data) {
       renderBranchBarChart(data);
       renderDistributionDoughnutChart(data);
-      renderTrendChart(data);
+      renderTrendChart(window.__filteredNoPeriod || data);
     }
 
     const MONTH_SHORT_ID = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
-    const DAY_MS = 86400000;
 
-    /**
-     * Membangun deret waktu progresif (dipakai grafik dashboard & PDF).
-     * Tanggal di masa depan (mis. salah ketik tahun 2027) dan tanggal tidak valid diabaikan.
-     */
-    function buildTrendSeries(data, granularity, mode) {
+    /* ---------- Helper bulan referensi ---------- */
+    // Bulan yang ditampilkan: bulan ini, kecuali filter Tahun/Bulan dipilih.
+    function getTrendRefMonth() {
+      const now = new Date();
+      const yEl = document.getElementById('filterYear');
+      const mEl = document.getElementById('filterMonth');
+      const fy = yEl ? yEl.value : 'ALL';
+      const fm = mEl ? mEl.value : 'ALL';
+      let y = now.getFullYear();
+      let m = now.getMonth() + 1;
+      if (fy !== 'ALL') y = Number(fy);
+      if (fm !== 'ALL') m = Number(fm);
+      return { y, m, isCurrent: y === now.getFullYear() && m === now.getMonth() + 1 };
+    }
+
+    function monthLabelOf(y, m) { return `${MONTH_NAMES_ID[m - 1]} ${y}`; }
+    function prevMonthOf(y, m) { return m === 1 ? { y: y - 1, m: 12 } : { y, m: m - 1 }; }
+
+    function collectDated(data) {
       const now = new Date();
       const todayUTC = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
       let noDate = 0, future = 0;
@@ -1557,74 +1572,46 @@
       (data || []).forEach((c) => {
         const p = parseDateParts(c.tanggal);
         if (!p) { noDate++; return; }
-        const t = Date.UTC(p.y, p.m - 1, p.d || 1);
-        if (t > todayUTC) { future++; return; }
-        items.push({ t, acc: isAcceptedResult(c.hasil), rej: isRejectedResult(c.hasil) });
+        if (Date.UTC(p.y, p.m - 1, p.d || 1) > todayUTC) { future++; return; } // tanggal masa depan = kemungkinan typo
+        items.push({ y: p.y, m: p.m, d: p.d || 1, acc: isAcceptedResult(c.hasil), rej: isRejectedResult(c.hasil) });
       });
+      return { items, noDate, future };
+    }
 
-      const empty = { starts: [], labels: [], fullLabels: [], total: [], process: [], accepted: [], rejected: [], noDate, future, granularity: granularity || 'day', mode };
-      if (!items.length) return empty;
+    /* ---------- Timeline harian dalam 1 bulan ---------- */
+    function buildMonthDaily(data, ref, mode) {
+      const { items, noDate, future } = collectDated(data);
+      const dim = new Date(Date.UTC(ref.y, ref.m, 0)).getUTCDate();
+      const lastDay = ref.isCurrent ? new Date().getDate() : dim;
 
-      const minT = Math.min(...items.map((i) => i.t));
-      const maxT = Math.max(...items.map((i) => i.t));
-      const spanDays = (maxT - minT) / DAY_MS;
-
-      let gran = granularity || (spanDays <= 62 ? 'day' : spanDays <= 270 ? 'week' : 'month');
-      if (gran === 'day' && spanDays > 400) gran = 'week';
-      if (gran === 'week' && spanDays > 2500) gran = 'month';
-
-      const startOf = (t) => {
-        if (gran === 'day') return t;
-        const d = new Date(t);
-        if (gran === 'week') return t - ((d.getUTCDay() + 6) % 7) * DAY_MS;
-        return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1);
-      };
-      const nextOf = (t) => {
-        if (gran === 'day') return t + DAY_MS;
-        if (gran === 'week') return t + 7 * DAY_MS;
-        const d = new Date(t);
-        return Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + 1, 1);
-      };
-
-      const starts = [];
-      for (let t = startOf(minT); t <= startOf(maxT); t = nextOf(t)) starts.push(t);
-      const idxOf = new Map(starts.map((t, i) => [t, i]));
-
-      const tot = starts.map(() => 0), acc = starts.map(() => 0), rej = starts.map(() => 0);
+      const tot = Array(dim).fill(0), acc = Array(dim).fill(0), rej = Array(dim).fill(0);
+      let monthCount = 0;
       items.forEach((it) => {
-        const i = idxOf.get(startOf(it.t));
-        tot[i]++;
-        if (it.acc) acc[i]++;
-        else if (it.rej) rej[i]++;
+        if (it.y !== ref.y || it.m !== ref.m || it.d < 1 || it.d > dim) return;
+        monthCount++;
+        tot[it.d - 1]++;
+        if (it.acc) acc[it.d - 1]++;
+        else if (it.rej) rej[it.d - 1]++;
       });
+      const proc = tot.map((v, i) => v - acc[i] - rej[i]);
 
-      const multiYear = new Date(minT).getUTCFullYear() !== new Date(maxT).getUTCFullYear();
-      const fmt = (t) => {
-        const d = new Date(t);
-        if (gran === 'month') return `${MONTH_SHORT_ID[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
-        return `${d.getUTCDate()} ${MONTH_SHORT_ID[d.getUTCMonth()]}${multiYear ? ' ' + String(d.getUTCFullYear()).slice(2) : ''}`;
+      const cum = (arr) => { let s = 0; return arr.map((v) => (s += v)); };
+      const pick = (arr) => (mode === 'cumulative' ? cum(arr) : arr);
+      const cut = (arr) => arr.map((v, i) => (i < lastDay ? v : null)); // garis berhenti di hari ini
+
+      return {
+        labels: Array.from({ length: dim }, (_, i) => String(i + 1)),
+        fullLabels: Array.from({ length: dim }, (_, i) => `${i + 1} ${MONTH_NAMES_ID[ref.m - 1]} ${ref.y}`),
+        total: cut(pick(tot)),
+        process: cut(pick(proc)),
+        accepted: cut(pick(acc)),
+        rejected: cut(pick(rej)),
+        noDate, future, monthCount, lastDay, dim,
+        monthLabel: monthLabelOf(ref.y, ref.m)
       };
-      const labels = starts.map(fmt);
-      const fullLabels = starts.map((t) => {
-        if (gran === 'week') return `Minggu ${fmt(t)} - ${fmt(t + 6 * DAY_MS)}`;
-        return fmt(t);
-      });
-
-      let total = tot, accepted = acc, rejected = rej;
-      let process = tot.map((v, i) => v - acc[i] - rej[i]);
-      if (mode === 'cumulative') {
-        const cum = (arr) => { let s = 0; return arr.map((v) => (s += v)); };
-        total = cum(tot); accepted = cum(acc); rejected = cum(rej); process = cum(process);
-      }
-      return { starts, labels, fullLabels, total, process, accepted, rejected, noDate, future, granularity: gran, mode };
     }
 
-    function setTrendMode(mode) {
-      trendMode = mode;
-      renderTrendChart(window.__filteredData || appState.candidates);
-    }
-
-    /* ---------- Growth bulanan (dibanding bulan lalu) ---------- */
+    /* ---------- Growth: bulan ini vs bulan lalu ---------- */
     function trendPctChange(cur, prev) {
       if (prev === 0) return cur === 0 ? 0 : null; // null = "Baru" (bulan lalu 0)
       return ((cur - prev) / prev) * 100;
@@ -1637,105 +1624,105 @@
       return g > 0 ? `+${txt}%` : g < 0 ? `-${txt}%` : '0%';
     }
 
-    function isCurrentMonthStart(t) {
-      const now = new Date();
-      return t === Date.UTC(now.getFullYear(), now.getMonth(), 1);
+    function fmtRate(r) { return r === null ? '-' : r.toFixed(1).replace('.', ',') + '%'; }
+
+    function fmtPoints(d) {
+      const txt = Math.abs(d).toFixed(1).replace('.', ',');
+      return d > 0 ? `+${txt} poin` : d < 0 ? `-${txt} poin` : '0 poin';
     }
 
-    function buildGrowthNotes(p) {
-      const n = p.labels.length;
-      if (n < 2) return ['Belum ada bulan pembanding. Catatan growth muncul setelah data mencakup minimal dua bulan.'];
-      const i = n - 1, pv = n - 2;
-      const L = p.labels[i], LP = p.labels[pv];
-      const sentence = (name, cur, prev) => {
-        const g = trendPctChange(cur, prev);
-        if (g === null) return `${name} ${L}: ${cur} kandidat, sedangkan ${LP} belum ada.`;
-        if (g === 0) return `${name} ${L}: ${cur} kandidat, sama dengan ${LP}.`;
-        const dir = g > 0 ? 'naik' : 'turun';
-        return `${name} ${L}: ${cur} kandidat, ${dir} ${fmtGrowth(g).slice(1)} dibanding ${LP} (${prev} kandidat).`;
+    function buildMonthCompare(data, ref) {
+      const { items } = collectDated(data);
+      const pv = prevMonthOf(ref.y, ref.m);
+      const agg = (y, m) => {
+        const r = items.filter((i) => i.y === y && i.m === m);
+        const a = r.filter((i) => i.acc).length;
+        const rj = r.filter((i) => i.rej).length;
+        return { label: monthLabelOf(y, m), total: r.length, acc: a, rej: rj, proc: r.length - a - rj, rate: r.length ? (a / r.length) * 100 : null };
+      };
+      return { cur: agg(ref.y, ref.m), prev: agg(pv.y, pv.m), ongoing: ref.isCurrent };
+    }
+
+    function buildGrowthNotes(cmp) {
+      const { cur, prev, ongoing } = cmp;
+      if (cur.total === 0 && prev.total === 0) return [`Belum ada kandidat bertanggal pada ${cur.label} maupun ${prev.label}.`];
+
+      const sentence = (name, c, p) => {
+        const g = trendPctChange(c, p);
+        if (g === null) return `${name}: ${c} kandidat pada ${cur.label}, sedangkan ${prev.label} belum ada.`;
+        if (g === 0) return `${name}: ${c} kandidat pada ${cur.label}, sama dengan ${prev.label}.`;
+        return `${name}: ${c} kandidat pada ${cur.label}, ${g > 0 ? 'naik' : 'turun'} ${fmtGrowth(g).slice(1)} dibanding ${prev.label} (${p} kandidat).`;
       };
       const notes = [
-        sentence('Kandidat baru', p.total[i], p.total[pv]),
-        sentence('Lolos / Joint CRO', p.accepted[i], p.accepted[pv])
+        sentence('Kandidat baru', cur.total, prev.total),
+        sentence('Lolos / Joint CRO', cur.acc, prev.acc)
       ];
-      if (n >= 3) {
-        const best = p.total.indexOf(Math.max(...p.total));
-        notes.push(`Bulan dengan kandidat baru terbanyak: ${p.labels[best]} (${p.total[best]} kandidat).`);
+      if (cur.rate !== null && prev.rate !== null) {
+        const d = cur.rate - prev.rate;
+        const dir = Math.abs(d) < 0.05 ? 'tidak berubah' : `${d > 0 ? 'naik' : 'turun'} ${Math.abs(d).toFixed(1).replace('.', ',')} poin`;
+        notes.push(`Rasio lolos: ${fmtRate(cur.rate)} pada ${cur.label} vs ${fmtRate(prev.rate)} pada ${prev.label} (${dir}).`);
       }
-      if (isCurrentMonthStart(p.starts[i])) {
+      if (ongoing) {
         const now = new Date();
-        notes.push(`Catatan: ${L} masih berjalan (data sampai ${now.getDate()} ${MONTH_SHORT_ID[now.getMonth()]}), jadi angkanya masih bisa bertambah.`);
+        notes.push(`Catatan: ${cur.label} masih berjalan (data sampai ${now.getDate()} ${MONTH_SHORT_ID[now.getMonth()]}), jadi angkanya masih bisa bertambah.`);
       }
       return notes;
     }
 
-    function buildGrowthRows(p) {
-      return p.labels.map((label, i) => {
-        const hasPrev = i > 0;
-        return {
-          label,
-          ongoing: isCurrentMonthStart(p.starts[i]),
-          baru: p.total[i],
-          growthBaru: hasPrev ? trendPctChange(p.total[i], p.total[i - 1]) : undefined,
-          lolos: p.accepted[i],
-          growthLolos: hasPrev ? trendPctChange(p.accepted[i], p.accepted[i - 1]) : undefined,
-          tidakLolos: p.rejected[i],
-          rasio: p.total[i] ? ((p.accepted[i] / p.total[i]) * 100).toFixed(1).replace('.', ',') + '%' : '-'
-        };
-      });
+    function growthBadgeHTML(g, invert) {
+      const good = 'bg-emerald-50 text-emerald-700 border-emerald-200';
+      const bad = 'bg-rose-50 text-rose-700 border-rose-200';
+      const base = 'px-2 py-0.5 rounded-md text-xs font-semibold border';
+      if (g === null) return `<span class="${base} bg-indigo-50 text-indigo-700 border-indigo-200">Baru</span>`;
+      if (g > 0) return `<span class="${base} ${invert ? bad : good}">&#9650; ${fmtGrowth(g)}</span>`;
+      if (g < 0) return `<span class="${base} ${invert ? good : bad}">&#9660; ${fmtGrowth(g)}</span>`;
+      return `<span class="${base} bg-slate-100 text-slate-600 border-slate-200">= 0%</span>`;
     }
 
-    function growthBadgeHTML(g) {
-      if (g === undefined) return '<span class="text-slate-400">-</span>';
-      if (g === null) return '<span class="px-2 py-0.5 rounded-md text-xs font-semibold bg-indigo-50 text-indigo-700 border border-indigo-200">Baru</span>';
-      if (g > 0) return `<span class="px-2 py-0.5 rounded-md text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">&#9650; ${fmtGrowth(g)}</span>`;
-      if (g < 0) return `<span class="px-2 py-0.5 rounded-md text-xs font-semibold bg-rose-50 text-rose-700 border border-rose-200">&#9660; ${fmtGrowth(g)}</span>`;
-      return '<span class="px-2 py-0.5 rounded-md text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200">= 0%</span>';
+    function pointsBadgeHTML(d) {
+      const base = 'px-2 py-0.5 rounded-md text-xs font-semibold border';
+      if (d === null) return `<span class="${base} bg-slate-100 text-slate-500 border-slate-200">-</span>`;
+      if (Math.abs(d) < 0.05) return `<span class="${base} bg-slate-100 text-slate-600 border-slate-200">= 0 poin</span>`;
+      return d > 0
+        ? `<span class="${base} bg-emerald-50 text-emerald-700 border-emerald-200">&#9650; ${fmtPoints(d)}</span>`
+        : `<span class="${base} bg-rose-50 text-rose-700 border-rose-200">&#9660; ${fmtPoints(d)}</span>`;
     }
 
-    function renderTrendGrowth(data) {
+    function renderTrendGrowth(data, ref) {
+      const cardsEl = document.getElementById('trendGrowthCards');
       const noteEl = document.getElementById('trendGrowthNote');
-      const tableEl = document.getElementById('trendMonthlyTable');
-      if (!noteEl || !tableEl) return;
+      const titleEl = document.getElementById('trendGrowthTitle');
+      if (!cardsEl || !noteEl) return;
 
-      const p = buildTrendSeries(data, 'month', 'period');
+      const cmp = buildMonthCompare(data, ref);
+      if (titleEl) titleEl.textContent = `Growth: ${cmp.cur.label} vs ${cmp.prev.label}`;
+
+      const rateDelta = cmp.cur.rate !== null && cmp.prev.rate !== null ? cmp.cur.rate - cmp.prev.rate : null;
+      const cards = [
+        { label: 'Kandidat Baru', value: String(cmp.cur.total), prev: String(cmp.prev.total), color: 'text-indigo-700', badge: growthBadgeHTML(trendPctChange(cmp.cur.total, cmp.prev.total)) },
+        { label: 'Lolos / Joint CRO', value: String(cmp.cur.acc), prev: String(cmp.prev.acc), color: 'text-emerald-700', badge: growthBadgeHTML(trendPctChange(cmp.cur.acc, cmp.prev.acc)) },
+        { label: 'Tidak Lolos / Cancel', value: String(cmp.cur.rej), prev: String(cmp.prev.rej), color: 'text-rose-700', badge: growthBadgeHTML(trendPctChange(cmp.cur.rej, cmp.prev.rej), true) },
+        { label: 'Rasio Lolos', value: fmtRate(cmp.cur.rate), prev: fmtRate(cmp.prev.rate), color: 'text-amber-700', badge: pointsBadgeHTML(rateDelta) }
+      ];
+      cardsEl.innerHTML = cards.map((c) => `
+        <div class="rounded-xl border border-slate-200 p-3.5">
+          <p class="text-[11px] font-semibold uppercase tracking-wide text-slate-500">${c.label}</p>
+          <p class="mt-1 text-2xl font-extrabold ${c.color}">${c.value}</p>
+          <div class="mt-1.5 flex items-center justify-between gap-2 text-xs text-slate-500">
+            <span>Bulan lalu: ${c.prev}</span>${c.badge}
+          </div>
+        </div>`).join('');
+
       noteEl.innerHTML = `
-        <p class="text-xs font-bold text-indigo-800 mb-1.5">Catatan Growth dibanding Bulan Lalu</p>
+        <p class="text-xs font-bold text-indigo-800 mb-1.5">Catatan Growth</p>
         <ul class="space-y-1 text-sm text-slate-700 list-disc pl-5">
-          ${buildGrowthNotes(p).map((t) => `<li>${escapeHTML(t)}</li>`).join('')}
+          ${buildGrowthNotes(cmp).map((t) => `<li>${escapeHTML(t)}</li>`).join('')}
         </ul>`;
+    }
 
-      const rows = buildGrowthRows(p);
-      if (!rows.length) {
-        tableEl.innerHTML = '<div class="px-4 py-6 text-center text-sm text-slate-500">Belum ada data bertanggal.</div>';
-        return;
-      }
-      tableEl.innerHTML = `
-        <table class="min-w-full text-sm">
-          <thead class="bg-slate-50 text-xs uppercase tracking-wide text-slate-500">
-            <tr>
-              <th class="text-left font-semibold px-4 py-2.5">Bulan</th>
-              <th class="text-center font-semibold px-3 py-2.5">Kandidat Baru</th>
-              <th class="text-center font-semibold px-3 py-2.5">vs Bulan Lalu</th>
-              <th class="text-center font-semibold px-3 py-2.5">Lolos / Joint</th>
-              <th class="text-center font-semibold px-3 py-2.5">vs Bulan Lalu</th>
-              <th class="text-center font-semibold px-3 py-2.5">Tidak Lolos</th>
-              <th class="text-center font-semibold px-3 py-2.5">Rasio Lolos</th>
-            </tr>
-          </thead>
-          <tbody class="divide-y divide-slate-100">
-            ${rows.slice().reverse().map((r) => `
-              <tr class="hover:bg-slate-50/80">
-                <td class="px-4 py-2.5 font-semibold text-slate-900 whitespace-nowrap">${escapeHTML(r.label)}${r.ongoing ? ' <span class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-50 text-amber-700 border border-amber-200">berjalan</span>' : ''}</td>
-                <td class="px-3 py-2.5 text-center font-semibold">${r.baru}</td>
-                <td class="px-3 py-2.5 text-center">${growthBadgeHTML(r.growthBaru)}</td>
-                <td class="px-3 py-2.5 text-center font-semibold text-emerald-700">${r.lolos}</td>
-                <td class="px-3 py-2.5 text-center">${growthBadgeHTML(r.growthLolos)}</td>
-                <td class="px-3 py-2.5 text-center text-rose-700">${r.tidakLolos}</td>
-                <td class="px-3 py-2.5 text-center">${r.rasio}</td>
-              </tr>`).join('')}
-          </tbody>
-        </table>`;
+    function setTrendMode(mode) {
+      trendMode = mode;
+      renderTrendChart(window.__filteredNoPeriod || appState.candidates);
     }
 
     function renderTrendChart(data) {
@@ -1743,67 +1730,46 @@
       if (!canvas) return;
       if (trendChart) trendChart.destroy();
 
-      const series = buildTrendSeries(data, 'month', trendMode);
+      const ref = getTrendRefMonth();
+      const series = buildMonthDaily(data, ref, trendMode);
 
-      // tombol aktif
       const on = 'px-2.5 py-1 rounded-lg bg-white text-slate-900 shadow-2xs cursor-pointer';
       const off = 'px-2.5 py-1 rounded-lg text-slate-600 hover:text-slate-900 cursor-pointer';
       document.getElementById('btnTrendCum').className = trendMode === 'cumulative' ? on : off;
       document.getElementById('btnTrendPeriod').className = trendMode === 'period' ? on : off;
-      document.getElementById('trendSubtitle').textContent = trendMode === 'cumulative'
-        ? 'Akumulasi kandidat per bulan berdasarkan tanggal di logbook'
-        : 'Jumlah kandidat baru pada setiap bulan berdasarkan tanggal di logbook';
+      document.getElementById('trendSubtitle').textContent =
+        `Timeline harian ${series.monthLabel} - ${series.monthCount} kandidat (${trendMode === 'cumulative' ? 'akumulasi sepanjang bulan' : 'kandidat baru per hari'})`;
 
       const note = document.getElementById('trendNote');
       const notes = [];
+      if (series.monthCount === 0) notes.push(`Belum ada kandidat bertanggal pada ${series.monthLabel}`);
       if (series.future > 0) notes.push(`${series.future} kandidat bertanggal di masa depan (kemungkinan salah ketik tahun di spreadsheet)`);
       if (series.noDate > 0) notes.push(`${series.noDate} kandidat tanpa tanggal valid`);
       if (notes.length) {
-        note.textContent = `Tidak ditampilkan di grafik ini: ${notes.join(' dan ')}.`;
+        note.textContent = `Catatan: ${notes.join('; ')}.`;
         note.classList.remove('hidden');
       } else {
         note.classList.add('hidden');
       }
 
-      const manyPoints = series.labels.length > 45;
       const mk = (label, values, color, extra = {}) => ({
         label,
         data: values,
         borderColor: color,
         backgroundColor: color,
         borderWidth: 2.5,
-        tension: 0.3,
-        pointRadius: manyPoints ? 0 : 4,
+        tension: 0.25,
+        pointRadius: 2.5,
         pointHoverRadius: 5,
+        spanGaps: false,
         fill: false,
         ...extra
       });
 
-      const trendValuePlugin = {
-        id: 'trendValues',
-        afterDatasetsDraw(chart) {
-          const c = chart.ctx;
-          c.save();
-          c.font = '600 11px Inter, sans-serif';
-          c.textAlign = 'center';
-          [[0, '#4338ca', -10], [2, '#047857', 16]].forEach(([di, col, off]) => {
-            if (!chart.isDatasetVisible(di)) return;
-            c.fillStyle = col;
-            chart.getDatasetMeta(di).data.forEach((pt, i) => {
-              const v = chart.data.datasets[di].data[i];
-              if (di === 2 && !v) return;
-              c.fillText(String(v), pt.x, pt.y + off);
-            });
-          });
-          c.restore();
-        }
-      };
-
-      renderTrendGrowth(data);
+      renderTrendGrowth(data, ref);
 
       trendChart = new Chart(canvas.getContext('2d'), {
         type: 'line',
-        plugins: [trendValuePlugin],
         data: {
           labels: series.labels,
           datasets: [
@@ -1822,7 +1788,7 @@
             tooltip: { callbacks: { title: (items) => series.fullLabels[items[0]?.dataIndex ?? 0] || '' } }
           },
           scales: {
-            x: { grid: { display: false }, ticks: { font: { family: 'Inter', size: 10 }, maxRotation: 45, autoSkip: true, maxTicksLimit: 16 } },
+            x: { grid: { display: false }, title: { display: true, text: `Tanggal (${series.monthLabel})`, font: { family: 'Inter', size: 11 } }, ticks: { font: { family: 'Inter', size: 10 }, autoSkip: true, maxTicksLimit: 16 } },
             y: { beginAtZero: true, ticks: { precision: 0, font: { family: 'Inter', size: 11 } }, grid: { color: '#f1f5f9' } }
           }
         }
@@ -2619,10 +2585,12 @@
         doc.text(String(row.n), (row.n > 0 ? cx : barX) + 3, y + 4.5);
       });
 
-      /* ---------- Slide: Tren Progresif ---------- */
+      /* ---------- Slide: Tren Progresif (timeline 1 bulan) ---------- */
       doc.addPage();
-      const trend = buildTrendSeries(data, 'month', 'cumulative');
-      header('Tren Progresif Kandidat', 'Kumulatif | Per Bulan');
+      const tRef = getTrendRefMonth();
+      const tData = window.__filteredNoPeriod || data;
+      const trend = buildMonthDaily(tData, tRef, 'cumulative');
+      header('Tren Progresif Kandidat', `Timeline harian | ${trend.monthLabel}`);
 
       const tSeries = [
         ['Total Kandidat', trend.total, PDF_C.indigo],
@@ -2643,107 +2611,126 @@
 
       const cx0 = M + 12, cx1 = W - M - 14, cyTop = 42, cyBot = H - 30;
       const nPts = trend.labels.length;
-      if (!nPts) {
+      const rawMax = Math.max(1, ...trend.total.filter((v) => v !== null));
+      const stepChoices = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000];
+      const yStep = stepChoices.find((st) => rawMax / st <= 6) || 1000;
+      const yMax = Math.ceil(rawMax / yStep) * yStep;
+      const yPos = (v) => cyBot - (v / yMax) * (cyBot - cyTop);
+      const xPos = (i) => cx0 + (i * (cx1 - cx0)) / (nPts - 1);
+
+      doc.setFontSize(8);
+      for (let v = 0; v <= yMax; v += yStep) {
+        setDraw(PDF_C.line);
+        doc.setLineWidth(0.2);
+        doc.line(cx0, yPos(v), cx1, yPos(v));
         setText(PDF_C.muted);
-        doc.setFontSize(11);
-        doc.text('Belum ada data bertanggal untuk ditampilkan.', W / 2, H / 2, { align: 'center' });
-      } else {
-        const rawMax = Math.max(1, ...trend.total);
-        const stepChoices = [1, 2, 5, 10, 20, 25, 50, 100, 200, 500, 1000];
-        const yStep = stepChoices.find((st) => rawMax / st <= 6) || 1000;
-        const yMax = Math.ceil(rawMax / yStep) * yStep;
-        const yPos = (v) => cyBot - (v / yMax) * (cyBot - cyTop);
-        const xPos = (i) => (nPts === 1 ? (cx0 + cx1) / 2 : cx0 + (i * (cx1 - cx0)) / (nPts - 1));
+        doc.setFont('helvetica', 'normal');
+        doc.text(String(v), cx0 - 3, yPos(v) + 1, { align: 'right' });
+      }
+      trend.labels.forEach((lb, i) => {
+        if (i % 2 !== 0 && i !== nPts - 1) return;
+        setText(PDF_C.muted);
+        doc.setFontSize(7.5);
+        doc.text(lb, xPos(i), cyBot + 5, { align: 'center' });
+      });
+      setText(PDF_C.muted);
+      doc.setFontSize(8);
+      doc.text(`Tanggal (${trend.monthLabel})`, (cx0 + cx1) / 2, cyBot + 11, { align: 'center' });
 
-        doc.setFontSize(8);
-        for (let v = 0; v <= yMax; v += yStep) {
-          setDraw(PDF_C.line);
-          doc.setLineWidth(0.2);
-          doc.line(cx0, yPos(v), cx1, yPos(v));
-          setText(PDF_C.muted);
-          doc.setFont('helvetica', 'normal');
-          doc.text(String(v), cx0 - 3, yPos(v) + 1, { align: 'right' });
+      tSeries.forEach(([, vals, col]) => {
+        setDraw(col);
+        setFill(col);
+        doc.setLineWidth(0.8);
+        let lastIdx = -1;
+        for (let i = 0; i < nPts; i++) {
+          if (vals[i] === null) continue;
+          if (i > 0 && vals[i - 1] !== null) doc.line(xPos(i - 1), yPos(vals[i - 1]), xPos(i), yPos(vals[i]));
+          doc.circle(xPos(i), yPos(vals[i]), 0.8, 'F');
+          lastIdx = i;
         }
-        const lblEvery = Math.max(1, Math.ceil(nPts / 12));
-        trend.labels.forEach((lb, i) => {
-          if (i % lblEvery !== 0 && i !== nPts - 1) return;
-          setText(PDF_C.muted);
-          doc.setFontSize(7.5);
-          doc.text(lb, xPos(i), cyBot + 5, { align: 'center' });
-        });
-
-        tSeries.forEach(([, vals, col]) => {
-          setDraw(col);
-          setFill(col);
-          doc.setLineWidth(0.8);
-          for (let i = 1; i < nPts; i++) doc.line(xPos(i - 1), yPos(vals[i - 1]), xPos(i), yPos(vals[i]));
-          if (nPts <= 45) vals.forEach((v, i) => doc.circle(xPos(i), yPos(v), 0.9, 'F'));
+        if (lastIdx >= 0) {
           setText(col);
           doc.setFont('helvetica', 'bold');
           doc.setFontSize(8);
-          doc.text(String(vals[nPts - 1]), xPos(nPts - 1) + 2.5, yPos(vals[nPts - 1]) + 1);
-        });
-        doc.setLineWidth(0.2);
-      }
+          doc.text(String(vals[lastIdx]), xPos(lastIdx) + 2.5, yPos(vals[lastIdx]) + 1);
+        }
+      });
+      doc.setLineWidth(0.2);
 
       const tNotes = [];
-      if (trend.future > 0) tNotes.push(`${trend.future} kandidat bertanggal di masa depan`);
-      if (trend.noDate > 0) tNotes.push(`${trend.noDate} kandidat tanpa tanggal valid`);
+      if (trend.monthCount === 0) tNotes.push(`belum ada kandidat bertanggal pada ${trend.monthLabel}`);
+      if (trend.future > 0) tNotes.push(`${trend.future} kandidat bertanggal di masa depan tidak ditampilkan`);
+      if (trend.noDate > 0) tNotes.push(`${trend.noDate} kandidat tanpa tanggal valid tidak ditampilkan`);
       if (tNotes.length) {
         setText(PDF_C.amber);
         doc.setFont('helvetica', 'normal');
         doc.setFontSize(8);
-        doc.text(`Catatan: ${tNotes.join(' dan ')} tidak ditampilkan pada grafik ini.`, M, H - 14);
+        doc.text(`Catatan: ${tNotes.join('; ')}.`, M, H - 14);
       }
 
-      /* ---------- Slide: Pertumbuhan per Bulan ---------- */
+      /* ---------- Slide: Growth Bulan Ini vs Bulan Lalu ---------- */
       doc.addPage();
-      const mp = buildTrendSeries(data, 'month', 'period');
-      header('Pertumbuhan per Bulan', 'Dibanding bulan lalu');
-      const gNotes = buildGrowthNotes(mp);
-      const boxH = 12 + gNotes.length * 7;
+      const cmp = buildMonthCompare(tData, tRef);
+      header('Growth Bulan Ini vs Bulan Lalu', `${cmp.cur.label} vs ${cmp.prev.label}`);
+
+      const rDelta = cmp.cur.rate !== null && cmp.prev.rate !== null ? cmp.cur.rate - cmp.prev.rate : null;
+      const growthTxt = (g) => fmtGrowth(g);
+      const gCards = [
+        { label: 'KANDIDAT BARU', value: String(cmp.cur.total), prev: String(cmp.prev.total), color: PDF_C.indigo, g: trendPctChange(cmp.cur.total, cmp.prev.total), text: null, invert: false },
+        { label: 'LOLOS / JOINT CRO', value: String(cmp.cur.acc), prev: String(cmp.prev.acc), color: PDF_C.green, g: trendPctChange(cmp.cur.acc, cmp.prev.acc), text: null, invert: false },
+        { label: 'TIDAK LOLOS / CANCEL', value: String(cmp.cur.rej), prev: String(cmp.prev.rej), color: PDF_C.red, g: trendPctChange(cmp.cur.rej, cmp.prev.rej), text: null, invert: true },
+        { label: 'RASIO LOLOS', value: fmtRate(cmp.cur.rate), prev: fmtRate(cmp.prev.rate), color: PDF_C.amber, g: rDelta, text: rDelta === null ? '-' : fmtPoints(rDelta), invert: false, isPoints: true }
+      ];
+      const gGap = 6;
+      const gW = (W - 2 * M - gGap * 3) / 4;
+      gCards.forEach((c, i) => {
+        const x = M + i * (gW + gGap);
+        setFill(PDF_C.light);
+        doc.roundedRect(x, 32, gW, 48, 3, 3, 'F');
+        setFill(c.color);
+        doc.roundedRect(x, 32, gW, 2.5, 1, 1, 'F');
+        setText(PDF_C.muted);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(8);
+        doc.text(c.label, x + 5, 44);
+        setText(c.color);
+        doc.setFontSize(24);
+        doc.text(c.value, x + 5, 60);
+        setText(PDF_C.muted);
+        doc.setFont('helvetica', 'normal');
+        doc.setFontSize(8.5);
+        doc.text(`Bulan lalu: ${c.prev}`, x + 5, 69);
+
+        let label, col;
+        if (c.isPoints) {
+          label = c.text;
+          col = c.g === null || Math.abs(c.g) < 0.05 ? PDF_C.muted : c.g > 0 ? PDF_C.green : PDF_C.red;
+        } else {
+          label = growthTxt(c.g);
+          col = c.g === null ? PDF_C.indigo : c.g === 0 ? PDF_C.muted : ((c.g > 0) !== c.invert ? PDF_C.green : PDF_C.red);
+        }
+        setText(col);
+        doc.setFont('helvetica', 'bold');
+        doc.setFontSize(10);
+        doc.text(label, x + 5, 76);
+      });
+
+      const gNotes = buildGrowthNotes(cmp);
+      const boxH = 14 + gNotes.length * 8;
       setFill([238, 242, 255]);
       setDraw([199, 210, 254]);
-      doc.roundedRect(M, 30, W - 2 * M, boxH, 3, 3, 'FD');
+      doc.roundedRect(M, 90, W - 2 * M, boxH, 3, 3, 'FD');
       setText(PDF_C.indigo);
       doc.setFont('helvetica', 'bold');
-      doc.setFontSize(10);
-      doc.text('Catatan Growth', M + 6, 38);
+      doc.setFontSize(11);
+      doc.text('Catatan Growth', M + 6, 99);
       doc.setFont('helvetica', 'normal');
-      doc.setFontSize(9.5);
+      doc.setFontSize(10);
       setText(PDF_C.ink);
       gNotes.forEach((t, i) => {
         setFill(PDF_C.indigo);
-        doc.circle(M + 8, 44 + i * 7 - 1, 0.9, 'F');
-        doc.text(pdfFit(doc, t, W - 2 * M - 22), M + 12, 44 + i * 7);
-      });
-
-      const gRows = buildGrowthRows(mp).slice(-8).reverse();
-      const gBody = gRows.length
-        ? gRows.map((r) => [
-            r.label + (r.ongoing ? ' (berjalan)' : ''), r.baru,
-            r.growthBaru === undefined ? '-' : fmtGrowth(r.growthBaru),
-            r.lolos, r.growthLolos === undefined ? '-' : fmtGrowth(r.growthLolos),
-            r.tidakLolos, r.rasio
-          ])
-        : [[{ content: 'Belum ada data bertanggal.', colSpan: 7, styles: { halign: 'center' } }]];
-      doc.autoTable({
-        startY: 30 + boxH + 6,
-        margin: { left: M, right: M },
-        head: [['Bulan', 'Kandidat Baru', 'vs Bulan Lalu', 'Lolos / Joint', 'vs Bulan Lalu', 'Tidak Lolos', 'Rasio Lolos']],
-        body: gBody,
-        theme: 'grid',
-        styles: { font: 'helvetica', fontSize: 9, cellPadding: 1.9, lineColor: PDF_C.line, lineWidth: 0.2, textColor: PDF_C.ink, halign: 'center' },
-        headStyles: { fillColor: PDF_C.indigo, textColor: PDF_C.white, fontStyle: 'bold', halign: 'center' },
-        columnStyles: { 0: { halign: 'left', fontStyle: 'bold' } },
-        alternateRowStyles: { fillColor: [248, 250, 252] },
-        didParseCell: (h) => {
-          if (h.section === 'body' && (h.column.index === 2 || h.column.index === 4) && typeof h.cell.raw === 'string') {
-            if (h.cell.raw.startsWith('+')) { h.cell.styles.textColor = PDF_C.green; h.cell.styles.fontStyle = 'bold'; }
-            else if (h.cell.raw.startsWith('-') && h.cell.raw.length > 1) { h.cell.styles.textColor = PDF_C.red; h.cell.styles.fontStyle = 'bold'; }
-            else if (h.cell.raw === 'Baru') { h.cell.styles.textColor = PDF_C.indigo; h.cell.styles.fontStyle = 'bold'; }
-          }
-        }
+        doc.circle(M + 8, 107 + i * 8 - 1.1, 1, 'F');
+        doc.text(pdfFit(doc, t, W - 2 * M - 22), M + 12, 107 + i * 8);
       });
 
       /* ---------- Slide 4: Distribusi ---------- */
