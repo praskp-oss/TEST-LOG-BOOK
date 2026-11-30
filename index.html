@@ -98,9 +98,10 @@
               <span id="dataModeBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
                 Snapshot Spreadsheet
               </span>
-              <span id="countdownBadge" class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-mono font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                Auto: 60d
-              </span>
+            </div>
+            <div class="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              <span id="syncLastText" class="text-xs text-slate-600"></span>
+              <span id="countdownBadge" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border bg-slate-50 text-slate-700 border-slate-200"></span>
             </div>
           </div>
         </div>
@@ -135,6 +136,17 @@
 
   <!-- Konten Utama -->
   <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+    <!-- Banner Kualitas Data Tanggal -->
+    <div id="dateQualityBanner" class="hidden rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+      <div class="flex items-start gap-2.5">
+        <svg class="w-5 h-5 text-amber-600 shrink-0 mt-0.5" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24" aria-hidden="true">
+          <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v2m0 4h.01M10.29 3.86L1.82 18a2 2 0 001.71 3h16.94a2 2 0 001.71-3L13.71 3.86a2 2 0 00-3.42 0z" />
+        </svg>
+        <div id="dateQualityText" class="text-sm text-amber-900"></div>
+      </div>
+      <button id="dateQualityBtn" type="button" onclick="toggleDateIssueFilter()" class="shrink-0 px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-600 text-white hover:bg-amber-700 transition cursor-pointer"></button>
+    </div>
 
     <!-- 5 Kartu KPI Utama -->
     <section aria-label="Ringkasan KPI Perekrutan" class="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-5 gap-4">
@@ -224,7 +236,7 @@
       </div>
 
       <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3 mt-4">
-        <div class="sm:col-span-2 lg:col-span-2">
+        <div class="sm:col-span-2 lg:col-span-3">
           <label for="filterSearch" class="block text-xs font-medium text-slate-600 mb-1">Pencarian Teks (Nama, No HP, Alamat, Keterangan)</label>
           <input
             id="filterSearch"
@@ -255,26 +267,22 @@
             <option value="ALL">Semua Source</option>
           </select>
         </div>
-
-        <div class="grid grid-cols-2 sm:grid-cols-1 lg:grid-cols-2 gap-2">
-          <div>
-            <label for="filterStatus" class="block text-xs font-medium text-slate-600 mb-1">Progress</label>
-            <select id="filterStatus" onchange="applyFilters()" class="w-full px-2.5 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 bg-white focus:border-indigo-500 outline-none">
-              <option value="ALL">Semua</option>
-            </select>
-          </div>
-
-          <div>
-            <label for="filterResult" class="block text-xs font-medium text-slate-600 mb-1">Hasil</label>
-            <select id="filterResult" onchange="applyFilters()" class="w-full px-2.5 py-2 text-xs sm:text-sm rounded-xl border border-slate-300 bg-white focus:border-indigo-500 outline-none">
-              <option value="ALL">Semua</option>
-            </select>
-          </div>
-        </div>
       </div>
 
-      <!-- Filter Periode: Tahun & Bulan -->
-      <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3 mt-3">
+      <!-- Baris 2: Progress, Hasil, Tahun, Bulan -->
+      <div class="grid grid-cols-2 lg:grid-cols-6 gap-3 mt-3">
+        <div class="col-span-2">
+          <label for="filterStatus" class="block text-xs font-medium text-slate-600 mb-1">Progress</label>
+          <select id="filterStatus" onchange="applyFilters()" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 bg-white focus:border-indigo-500 outline-none">
+            <option value="ALL">Semua Progress</option>
+          </select>
+        </div>
+        <div class="col-span-2">
+          <label for="filterResult" class="block text-xs font-medium text-slate-600 mb-1">Hasil</label>
+          <select id="filterResult" onchange="applyFilters()" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 bg-white focus:border-indigo-500 outline-none">
+            <option value="ALL">Semua Hasil</option>
+          </select>
+        </div>
         <div>
           <label for="filterYear" class="block text-xs font-medium text-slate-600 mb-1">Tahun</label>
           <select id="filterYear" onchange="applyFilters()" class="w-full px-3 py-2 text-sm rounded-xl border border-slate-300 bg-white focus:border-indigo-500 outline-none">
@@ -297,8 +305,10 @@
           <h2 class="text-base font-bold text-slate-900">Perbandingan Kandidat per Cabang</h2>
           <p class="text-xs text-slate-500">Total kandidat, dalam proses, dan lolos / joint CRO di 10 cabang</p>
         </div>
-        <div class="relative flex-1 min-h-[290px] w-full">
-          <canvas id="branchChartCanvas"></canvas>
+        <div class="flex-1 overflow-x-auto">
+          <div class="relative h-[340px] min-w-[780px]">
+            <canvas id="branchChartCanvas"></canvas>
+          </div>
         </div>
       </div>
 
@@ -786,6 +796,7 @@
     let branchChart = null;
     let distributionChart = null;
     let trendChart = null;
+    let onlyDateIssues = false;
     let trendMode = 'cumulative'; // 'cumulative' | 'period'
     let countdownInterval = null;
     let remainingSeconds = Math.floor(DEFAULT_AUTO_REFRESH_MS / 1000);
@@ -797,6 +808,7 @@
       updateModeUI();
       refreshAllViews();
       setupAutoRefreshScheduler(true);
+      setInterval(updateSyncStatus, 10000); // segarkan label "x menit lalu"
       syncFromGoogleSheets(true); // tarik data live saat halaman dibuka
 
       document.addEventListener('visibilitychange', handleVisibilityChange);
@@ -846,6 +858,7 @@
         }
         if (parsed.sourceLabel) appState.sourceLabel = parsed.sourceLabel;
         if (parsed.lastSyncedAt) appState.lastSyncedAt = parsed.lastSyncedAt;
+        if (parsed.lastSyncedTs) appState.lastSyncedTs = parsed.lastSyncedTs;
         if (parsed.distributionType) appState.distributionType = parsed.distributionType;
         if (parsed.syncSettings && typeof parsed.syncSettings === 'object') {
           appState.syncSettings = { ...appState.syncSettings, ...parsed.syncSettings };
@@ -860,6 +873,7 @@
         localStorage.setItem(STORAGE_KEY, JSON.stringify({
           sourceLabel: appState.sourceLabel,
           lastSyncedAt: appState.lastSyncedAt,
+          lastSyncedTs: appState.lastSyncedTs || null,
           distributionType: appState.distributionType,
           syncSettings: appState.syncSettings,
           lastGoodByBranch: appState.lastGoodByBranch,
@@ -870,35 +884,172 @@
       }
     }
 
+    /* ============================================================
+     * HELPER: kualitas tanggal, format nama, persentase, status sinkron
+     * ============================================================ */
+    const pad2 = (n) => String(n).padStart(2, '0');
+
+    // Persentase: selalu 1 angka di belakang koma, mis. 22,5%
+    function fmtPct(x) {
+      if (x === null || x === undefined || Number.isNaN(x)) return '-';
+      return x.toFixed(1).replace('.', ',') + '%';
+    }
+
+    // Nama: huruf kapital di awal tiap kata (ASYERA aprilia -> Asyera Aprilia)
+    function toTitleCase(str) {
+      const t = String(str == null ? '' : str).replace(/\s+/g, ' ').trim();
+      if (!t || t === '-') return t;
+      return t.toLowerCase().replace(/(^|[\s\-\/(.])([a-z\u00e0-\u00ff])/g, (m, pre, ch) => pre + ch.toUpperCase());
+    }
+
+    // Tanggal tampil seragam: DD/MM/YYYY
+    function formatDateDisplay(raw) {
+      const t = String(raw == null ? '' : raw).trim();
+      if (!t || t === '-') return '-';
+      const p = parseDateParts(t);
+      if (!p) return t;
+      return `${pad2(p.d || 1)}/${pad2(p.m)}/${p.y}`;
+    }
+
+    // Deteksi tanggal tidak wajar: kosong / tidak valid / di masa depan
+    function getDateIssue(item) {
+      const raw = String(item && item.tanggal != null ? item.tanggal : '').trim();
+      if (!raw || raw === '-') {
+        return { type: 'missing', label: 'Tanggal kosong', hint: 'Tanggal belum diisi di spreadsheet' };
+      }
+      const p = parseDateParts(raw);
+      const dim = p ? new Date(Date.UTC(p.y, p.m, 0)).getUTCDate() : 0;
+      if (!p || (p.d || 1) > dim || p.y < 2000) {
+        return { type: 'invalid', label: 'Tanggal tidak valid', hint: `Format tanggal tidak dikenali: ${raw}` };
+      }
+      const now = new Date();
+      const todayUTC = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+      if (Date.UTC(p.y, p.m - 1, p.d || 1) > todayUTC) {
+        let sy = now.getFullYear();
+        if (Date.UTC(sy, p.m - 1, p.d || 1) > todayUTC) sy -= 1;
+        return { type: 'future', label: 'Tanggal masa depan', hint: `Kemungkinan maksudnya ${pad2(p.d || 1)}/${pad2(p.m)}/${sy} (periksa tahun di spreadsheet)` };
+      }
+      return null;
+    }
+
+    function renderDateQualityBanner() {
+      const el = document.getElementById('dateQualityBanner');
+      if (!el) return;
+      const counts = { future: 0, missing: 0, invalid: 0 };
+      appState.candidates.forEach((c) => {
+        const issue = getDateIssue(c);
+        if (issue) counts[issue.type]++;
+      });
+      const total = counts.future + counts.missing + counts.invalid;
+      if (total === 0) {
+        el.classList.add('hidden');
+        return;
+      }
+      const parts = [];
+      if (counts.future) parts.push(`${counts.future} bertanggal di masa depan`);
+      if (counts.missing) parts.push(`${counts.missing} tanpa tanggal`);
+      if (counts.invalid) parts.push(`${counts.invalid} tanggal tidak valid`);
+      document.getElementById('dateQualityText').innerHTML =
+        `<span class="font-semibold">${total} data perlu diperiksa:</span> ${parts.join(', ')}. ` +
+        'Data ini tetap dihitung di total, tetapi <span class="font-semibold">tidak ikut tren dan growth bulanan</span>. Perbaiki tanggalnya langsung di spreadsheet.';
+      const btn = document.getElementById('dateQualityBtn');
+      btn.textContent = onlyDateIssues ? 'Tampilkan semua data' : 'Tampilkan data bermasalah';
+      el.classList.remove('hidden');
+    }
+
+    function toggleDateIssueFilter() {
+      onlyDateIssues = !onlyDateIssues;
+      applyFilters();
+    }
+
+    function pdfDateCell(d) {
+      const fd = formatDateDisplay(d.tanggal);
+      const issue = getDateIssue(d);
+      return issue ? `${fd}\n${issue.label}` : fd;
+    }
+
+    /* ---------- Status sinkronisasi ---------- */
+    function formatSyncTime(ts) {
+      const d = new Date(ts);
+      const date = d.toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' });
+      return `${date}, ${pad2(d.getHours())}:${pad2(d.getMinutes())}:${pad2(d.getSeconds())}`;
+    }
+
+    function relTimeLabel(ts) {
+      const sec = Math.max(0, Math.round((Date.now() - ts) / 1000));
+      if (sec < 10) return 'baru saja';
+      if (sec < 60) return `${sec} detik lalu`;
+      if (sec < 3600) return `${Math.floor(sec / 60)} menit lalu`;
+      if (sec < 86400) return `${Math.floor(sec / 3600)} jam lalu`;
+      return `${Math.floor(sec / 86400)} hari lalu`;
+    }
+
+    function fmtDuration(sec) {
+      if (sec < 90) return `${sec} dtk`;
+      const m = sec / 60;
+      return `${Number.isInteger(m) ? m : m.toFixed(1).replace('.', ',')} menit`;
+    }
+
+    function stampSync() {
+      appState.lastSyncedTs = Date.now();
+      appState.lastSyncedAt = formatSyncTime(appState.lastSyncedTs);
+    }
+
+    function getLastSyncedLabel() {
+      return appState.lastSyncedTs ? formatSyncTime(appState.lastSyncedTs) : 'Belum sinkron (data snapshot)';
+    }
+
     function cloneCandidates(list) {
-      return list.map((item) => ({ ...item }));
+      return list.map((item) => ({ ...item, nama: toTitleCase(item.nama), bro: toTitleCase(item.bro) }));
     }
 
     function updateCountdownLabels() {
-      const headerBadge = document.getElementById('countdownBadge');
-      const intervalMs = appState.syncSettings.autoRefreshMs;
+      updateSyncStatus();
+    }
 
-      if (!intervalMs || intervalMs <= 0) {
-        if (headerBadge) headerBadge.textContent = 'Auto: Off';
-        return;
+    function updateSyncStatus() {
+      const lastEl = document.getElementById('syncLastText');
+      const badge = document.getElementById('countdownBadge');
+      if (!lastEl || !badge) return;
+
+      // --- Teks "terakhir diperbarui" ---
+      const isLive = String(appState.sourceLabel || '').includes('Live');
+      const err = appState.lastSyncError;
+      let html;
+      if (err && (!appState.lastSyncedTs || err.ts > appState.lastSyncedTs)) {
+        const accessHint = /403|login|izin/i.test(err.reason) ? ' Pastikan sheet dibagikan sebagai "Anyone with the link: Viewer".' : '';
+        html = `<span class="font-semibold text-rose-700">Gagal sinkron (${formatSyncTime(err.ts)}):</span> ${escapeHTML(err.reason)}.${escapeHTML(accessHint)} ` +
+          `Menampilkan ${appState.lastSyncedTs ? 'data sinkron terakhir (' + formatSyncTime(appState.lastSyncedTs) + ')' : 'data snapshot'}.`;
+      } else if (appState.lastSyncedTs) {
+        html = `<span class="font-semibold text-slate-800">${isLive ? 'Terakhir diperbarui (last synced)' : 'Terakhir diperbarui'}:</span> ` +
+          `${formatSyncTime(appState.lastSyncedTs)} <span class="text-slate-400">(${relTimeLabel(appState.lastSyncedTs)})</span>`;
+        if (appState.lastSyncWarning) html += ` <span class="text-amber-700 font-semibold">- ${escapeHTML(appState.lastSyncWarning)}</span>`;
+      } else {
+        html = '<span class="font-semibold text-slate-800">Belum sinkron</span> - menampilkan data snapshot.';
       }
+      lastEl.innerHTML = html;
+
+      // --- Badge status / hitung mundur ---
+      const base = 'inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-semibold border ';
+      const intervalMs = appState.syncSettings.autoRefreshMs;
+      const intervalSec = Math.round((intervalMs || 0) / 1000);
 
       if (isSyncing) {
-        if (headerBadge) headerBadge.textContent = 'Syncing...';
-        return;
+        badge.className = base + 'bg-blue-50 text-blue-800 border-blue-200';
+        badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-blue-500 animate-pulse"></span>Menyinkronkan data dari Google Sheets...';
+      } else if (!intervalMs || intervalMs <= 0) {
+        badge.className = base + 'bg-slate-50 text-slate-700 border-slate-200';
+        badge.textContent = 'Sinkron otomatis mati - klik "Sinkronkan Sheet" untuk memperbarui';
+      } else if (appState.syncSettings.isPaused) {
+        badge.className = base + 'bg-slate-50 text-slate-700 border-slate-200';
+        badge.textContent = 'Sinkron otomatis dijeda';
+      } else if (document.hidden) {
+        badge.className = base + 'bg-slate-50 text-slate-700 border-slate-200';
+        badge.textContent = 'Sinkron otomatis menunggu (tab sedang tidak aktif)';
+      } else {
+        badge.className = base + 'bg-emerald-50 text-emerald-800 border-emerald-200';
+        badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full bg-emerald-500"></span>Sinkron otomatis tiap ${fmtDuration(intervalSec)} - berikutnya dalam ${fmtDuration(remainingSeconds)}`;
       }
-
-      if (appState.syncSettings.isPaused) {
-        if (headerBadge) headerBadge.textContent = 'Auto: Dijeda';
-        return;
-      }
-
-      if (document.hidden) {
-        if (headerBadge) headerBadge.textContent = 'Auto: Tab Hidden';
-        return;
-      }
-
-      if (headerBadge) headerBadge.textContent = `Auto: ${remainingSeconds}d`;
     }
 
     function setupAutoRefreshScheduler(resetTimer = true) {
@@ -1185,6 +1336,7 @@
       );
 
       let successCount = 0;
+      const failDetails = [];
       const fetchedRows = [];
 
       try {
@@ -1194,10 +1346,13 @@
           if (outcome.ok) {
             successCount++;
             fetchedRows.push(...outcome.rows);
+          } else {
+            failDetails.push(outcome.detail);
           }
         }
 
         if (successCount === 0) {
+          appState.lastSyncError = { ts: Date.now(), reason: failDetails.slice(0, 2).join('; ') || 'tidak ada respons dari server' };
           if (!isSilent) {
             showToast('Sinkronisasi langsung gagal. Data aktif tetap dipertahankan.', 'error');
           }
@@ -1241,10 +1396,12 @@
         }
 
         appState.candidates = uniqueMergedCandidates;
+        appState.lastSyncError = null;
+        appState.lastSyncWarning = failDetails.length ? `${failDetails.length} dari ${plans.length} tab gagal dibaca` : '';
         appState.sourceLabel = isAppsScriptExecUrl(appState.syncSettings.url)
           ? 'Live Apps Script'
           : 'Live Spreadsheet';
-        appState.lastSyncedAt = new Date().toLocaleString('id-ID');
+        stampSync();
         saveStateToStorage();
         updateModeUI();
         refreshAllViews();
@@ -1325,7 +1482,7 @@
       const prevYear = yearSel.value;
       const prevMonth = monthSel.value;
       const years = Array.from(new Set(
-        appState.candidates.map((c) => parseDateParts(c.tanggal)).filter(Boolean).map((d) => d.y)
+        appState.candidates.filter((c) => !getDateIssue(c)).map((c) => parseDateParts(c.tanggal).y)
       )).sort((a, b) => b - a).map(String);
 
       yearSel.innerHTML = '<option value="ALL">Semua Tahun</option>' + years.map((y) => `<option value="${y}">${y}</option>`).join('');
@@ -1401,6 +1558,7 @@
       if (result !== 'ALL') activeFilters++;
       if (year !== 'ALL') activeFilters++;
       if (month !== 'ALL') activeFilters++;
+      if (onlyDateIssues) activeFilters++;
 
       const filterBadge = document.getElementById('activeFilterBadge');
       if (activeFilters > 0) {
@@ -1424,6 +1582,8 @@
           if (month !== 'ALL' && parts.m !== Number(month)) return false;
         }
 
+        if (!skipPeriod && onlyDateIssues && !getDateIssue(item)) return false;
+
         if (search) {
           const haystack = `${item.nama} ${item.noHp} ${item.alamat} ${item.keterangan} ${item.bro} ${item.cabang}`.toLowerCase();
           if (!haystack.includes(search)) return false;
@@ -1434,6 +1594,7 @@
       const filtered = appState.candidates.filter((item) => matches(item, false));
       window.__filteredNoPeriod = appState.candidates.filter((item) => matches(item, true));
       window.__filteredData = filtered;
+      renderDateQualityBanner();
       renderKPIs(filtered);
       renderBranchCards(filtered, branch);
       renderCharts(filtered);
@@ -1449,6 +1610,7 @@
       document.getElementById('filterResult').value = 'ALL';
       document.getElementById('filterYear').value = 'ALL';
       document.getElementById('filterMonth').value = 'ALL';
+      onlyDateIssues = false;
       applyFilters();
     }
 
@@ -1457,16 +1619,16 @@
       const processCount = data.filter((d) => isInProcessResult(d.hasil)).length;
       const acceptedCount = data.filter((d) => isAcceptedResult(d.hasil)).length;
       const activeBranches = new Set(data.map((d) => d.cabang).filter(Boolean));
-      const rate = total > 0 ? ((acceptedCount / total) * 100).toFixed(1).replace('.', ',') : '0,0';
+      const rate = fmtPct(total > 0 ? (acceptedCount / total) * 100 : 0);
 
       document.getElementById('kpiTotal').textContent = total.toLocaleString('id-ID');
       document.getElementById('kpiTotalSub').textContent = `Dari ${appState.candidates.length.toLocaleString('id-ID')} kandidat spreadsheet`;
       document.getElementById('kpiProcess').textContent = processCount.toLocaleString('id-ID');
-      document.getElementById('kpiProcessSub').textContent = total > 0 ? `${Math.round((processCount / total) * 100)}% berjalan` : '0 kandidat';
+      document.getElementById('kpiProcessSub').textContent = total > 0 ? `${fmtPct((processCount / total) * 100)} berjalan` : '0 kandidat';
       document.getElementById('kpiAccepted').textContent = acceptedCount.toLocaleString('id-ID');
-      document.getElementById('kpiAcceptedSub').textContent = total > 0 ? `${Math.round((acceptedCount / total) * 100)}% terkonversi` : '0 kandidat';
+      document.getElementById('kpiAcceptedSub').textContent = total > 0 ? `${fmtPct((acceptedCount / total) * 100)} terkonversi` : '0 kandidat';
       document.getElementById('kpiBranches').textContent = `${activeBranches.size} / ${BRANCHES.length}`;
-      document.getElementById('kpiRate').textContent = `${rate}%`;
+      document.getElementById('kpiRate').textContent = rate;
     }
 
     function renderBranchCards(data, selectedBranch) {
@@ -1570,9 +1732,9 @@
       let noDate = 0, future = 0;
       const items = [];
       (data || []).forEach((c) => {
+        const issue = getDateIssue(c); // kosong / tidak valid / masa depan
+        if (issue) { if (issue.type === 'future') future++; else noDate++; return; }
         const p = parseDateParts(c.tanggal);
-        if (!p) { noDate++; return; }
-        if (Date.UTC(p.y, p.m - 1, p.d || 1) > todayUTC) { future++; return; } // tanggal masa depan = kemungkinan typo
         items.push({ y: p.y, m: p.m, d: p.d || 1, acc: isAcceptedResult(c.hasil), rej: isRejectedResult(c.hasil) });
       });
       return { items, noDate, future };
@@ -1619,16 +1781,15 @@
 
     function fmtGrowth(g) {
       if (g === null) return 'Baru';
-      const abs = Math.abs(g);
-      const txt = (Number.isInteger(abs) ? String(abs) : abs.toFixed(1)).replace('.', ',');
-      return g > 0 ? `+${txt}%` : g < 0 ? `-${txt}%` : '0%';
+      const txt = Math.abs(g).toFixed(1).replace('.', ',');
+      return g > 0 ? `+${txt}%` : g < 0 ? `-${txt}%` : '0,0%';
     }
 
-    function fmtRate(r) { return r === null ? '-' : r.toFixed(1).replace('.', ',') + '%'; }
+    function fmtRate(r) { return fmtPct(r); }
 
     function fmtPoints(d) {
       const txt = Math.abs(d).toFixed(1).replace('.', ',');
-      return d > 0 ? `+${txt} poin` : d < 0 ? `-${txt} poin` : '0 poin';
+      return d > 0 ? `+${txt} poin` : d < 0 ? `-${txt} poin` : '0,0 poin';
     }
 
     function buildMonthCompare(data, ref) {
@@ -1676,13 +1837,13 @@
       if (g === null) return `<span class="${base} bg-indigo-50 text-indigo-700 border-indigo-200">Baru</span>`;
       if (g > 0) return `<span class="${base} ${invert ? bad : good}">&#9650; ${fmtGrowth(g)}</span>`;
       if (g < 0) return `<span class="${base} ${invert ? good : bad}">&#9660; ${fmtGrowth(g)}</span>`;
-      return `<span class="${base} bg-slate-100 text-slate-600 border-slate-200">= 0%</span>`;
+      return `<span class="${base} bg-slate-100 text-slate-600 border-slate-200">= 0,0%</span>`;
     }
 
     function pointsBadgeHTML(d) {
       const base = 'px-2 py-0.5 rounded-md text-xs font-semibold border';
       if (d === null) return `<span class="${base} bg-slate-100 text-slate-500 border-slate-200">-</span>`;
-      if (Math.abs(d) < 0.05) return `<span class="${base} bg-slate-100 text-slate-600 border-slate-200">= 0 poin</span>`;
+      if (Math.abs(d) < 0.05) return `<span class="${base} bg-slate-100 text-slate-600 border-slate-200">= 0,0 poin</span>`;
       return d > 0
         ? `<span class="${base} bg-emerald-50 text-emerald-700 border-emerald-200">&#9650; ${fmtPoints(d)}</span>`
         : `<span class="${base} bg-rose-50 text-rose-700 border-rose-200">&#9660; ${fmtPoints(d)}</span>`;
@@ -1803,10 +1964,31 @@
       const processes = BRANCHES.map((b) => data.filter((d) => d.cabang === b && isInProcessResult(d.hasil)).length);
       const accepteds = BRANCHES.map((b) => data.filter((d) => d.cabang === b && isAcceptedResult(d.hasil)).length);
 
+      const branchValuePlugin = {
+        id: 'branchValues',
+        afterDatasetsDraw(chart) {
+          const c = chart.ctx;
+          c.save();
+          c.font = '600 10px Inter, sans-serif';
+          c.textAlign = 'center';
+          c.textBaseline = 'bottom';
+          c.fillStyle = '#334155';
+          chart.data.datasets.forEach((ds, di) => {
+            if (!chart.isDatasetVisible(di)) return;
+            chart.getDatasetMeta(di).data.forEach((bar, i) => {
+              const v = ds.data[i];
+              if (v) c.fillText(String(v), bar.x, bar.y - 3);
+            });
+          });
+          c.restore();
+        }
+      };
+
       branchChart = new Chart(ctx, {
         type: 'bar',
+        plugins: [branchValuePlugin],
         data: {
-          labels: BRANCHES.map((b) => (b.length > 11 ? `${b.slice(0, 10)}.` : b)),
+          labels: BRANCHES.map((b) => b.split(' ')),
           datasets: [
             {
               label: 'Total Kandidat',
@@ -1834,6 +2016,7 @@
         options: {
           responsive: true,
           maintainAspectRatio: false,
+          layout: { padding: { top: 18 } },
           interaction: { mode: 'index', intersect: false },
           plugins: {
             legend: {
@@ -1849,10 +2032,11 @@
           scales: {
             x: {
               grid: { display: false },
-              ticks: { font: { family: 'Inter', size: 10 }, maxRotation: 35 }
+              ticks: { font: { family: 'Inter', size: 10 }, maxRotation: 0, minRotation: 0, autoSkip: false }
             },
             y: {
               beginAtZero: true,
+              grace: '12%',
               ticks: { stepSize: 1, precision: 0, font: { family: 'Inter', size: 11 } },
               grid: { color: '#f1f5f9' }
             }
@@ -1878,7 +2062,12 @@
 
       const labels = Array.from(counts.keys());
       const values = Array.from(counts.values());
-      const palette = ['#4f46e5', '#10b981', '#0ea5e9', '#f59e0b', '#8b5cf6', '#ec4899', '#64748b'];
+      const palette = ['#2563eb', '#f59e0b', '#10b981', '#ef4444', '#8b5cf6', '#06b6d4', '#ec4899', '#84cc16', '#f97316', '#14b8a6', '#a16207', '#64748b'];
+      const isLightColor = (hex) => {
+        const n = parseInt(hex.slice(1), 16);
+        const lum = (0.299 * ((n >> 16) & 255) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255;
+        return lum > 0.62;
+      };
 
       if (values.length === 0) {
         distributionChart = new Chart(ctx, {
@@ -1901,7 +2090,7 @@
       }
 
       const totalCount = values.reduce((a, b) => a + b, 0);
-      const pctText = (v) => (totalCount ? (v / totalCount) * 100 : 0).toFixed(1).replace('.', ',') + '%';
+      const pctText = (v) => fmtPct(totalCount ? (v / totalCount) * 100 : 0);
       const nameOf = (l) => (l === '-' ? 'Belum diisi' : l);
       const bgColors = labels.map((_, idx) => palette[idx % palette.length]);
 
@@ -1911,7 +2100,6 @@
           const c = chart.ctx;
           const meta = chart.getDatasetMeta(0);
           c.save();
-          c.fillStyle = '#ffffff';
           c.font = '600 11px Inter, sans-serif';
           c.textAlign = 'center';
           c.textBaseline = 'middle';
@@ -1920,6 +2108,7 @@
             const v = values[i];
             if (!totalCount || v / totalCount < 0.06) return;
             const pt = arc.getCenterPoint();
+            c.fillStyle = isLightColor(bgColors[i]) ? '#0f172a' : '#ffffff';
             c.fillText(pctText(v), pt.x, pt.y);
           });
           c.restore();
@@ -1987,6 +2176,7 @@
       tbody.innerHTML = data.map((row, idx) => {
         const accepted = isAcceptedResult(row.hasil);
         const rejected = isRejectedResult(row.hasil);
+        const dateIssue = getDateIssue(row);
         const hasilClass = accepted
           ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
           : rejected
@@ -1994,9 +2184,9 @@
             : 'bg-blue-50 text-blue-700 border border-blue-200';
 
         return `
-          <tr class="hover:bg-slate-50/90 transition">
+          <tr class="hover:bg-slate-50/90 transition ${dateIssue ? 'bg-amber-50/60' : ''}">
             <td class="py-3 px-3.5 whitespace-nowrap text-slate-500 font-medium">${idx + 1}</td>
-            <td class="py-3 px-3.5 whitespace-nowrap">${escapeHTML(row.tanggal)}</td>
+            <td class="py-3 px-3.5 whitespace-nowrap">${escapeHTML(formatDateDisplay(row.tanggal))}${dateIssue ? ` <span title="${escapeHTML(dateIssue.hint)}" class="ml-1 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-amber-100 text-amber-800 border border-amber-300">${escapeHTML(dateIssue.label)}</span>` : ''}</td>
             <td class="py-3 px-3.5 whitespace-nowrap">
               <span class="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-bold bg-slate-100 text-slate-800">${escapeHTML(row.cabang)}</span>
             </td>
@@ -2096,7 +2286,7 @@
       }
 
       appState.lastGoodByBranch = buildBranchCacheMap(appState.candidates);
-      appState.lastSyncedAt = new Date().toLocaleString('id-ID');
+      stampSync();
       saveStateToStorage();
       updateModeUI();
       closeCandidateModal();
@@ -2114,7 +2304,7 @@
         appState.candidates = appState.candidates.filter((c) => c.id !== appState.pendingDeleteId);
         appState.pendingDeleteId = null;
         appState.lastGoodByBranch = buildBranchCacheMap(appState.candidates);
-        appState.lastSyncedAt = new Date().toLocaleString('id-ID');
+        stampSync();
         saveStateToStorage();
         updateModeUI();
         closeDeleteModal();
@@ -2255,9 +2445,9 @@
           id: `sheet-${Date.now()}-${idx}-${Math.random().toString(36).slice(2, 6)}`,
           tanggal: (tanggal || '').trim() || '-',
           cabang: resolvedBranch,
-          bro: cleanBro || '-',
+          bro: toTitleCase(cleanBro) || '-',
           source: (source || '-').trim(),
-          nama: cleanNama || '-',
+          nama: toTitleCase(cleanNama) || '-',
           usia: parseInt(String(usia || '').replace(/\D+/g, ''), 10) || 0,
           alamat: (alamat || '-').trim(),
           noHp: cleanHp || '-',
@@ -2291,7 +2481,7 @@
         : deduplicateCandidates([...parsed, ...appState.candidates]);
       appState.lastGoodByBranch = buildBranchCacheMap(appState.candidates);
       appState.sourceLabel = 'CSV Spreadsheet';
-      appState.lastSyncedAt = new Date().toLocaleString('id-ID');
+      stampSync();
       saveStateToStorage();
       updateModeUI();
       closeImportModal();
@@ -2413,7 +2603,7 @@
       const processing = total - accepted - rejected;
       const activeBranches = new Set(data.map((d) => d.cabang).filter(Boolean)).size;
       const rate = total > 0 ? (accepted / total) * 100 : 0;
-      const rateLabel = rate.toFixed(1).replace('.', ',') + '%';
+      const rateLabel = fmtPct(rate);
 
       const setFill = (c) => doc.setFillColor(c[0], c[1], c[2]);
       const setText = (c) => doc.setTextColor(c[0], c[1], c[2]);
@@ -2462,7 +2652,7 @@
       doc.setFontSize(10);
       setText(PDF_C.white);
       doc.text(`Dibuat: ${nowLabel}`, 28, 110);
-      doc.text(`Sinkronisasi terakhir: ${appState.lastSyncedAt || '-'}`, 28, 117);
+      doc.text(`Sinkronisasi terakhir: ${getLastSyncedLabel()}`, 28, 117);
       doc.text(`Sumber data: ${appState.sourceLabel}`, 28, 124);
       doc.text(pdfFit(doc, `Filter: ${pdfFilterSummary()}`, 200), 28, 131);
 
@@ -2472,8 +2662,8 @@
 
       const kpis = [
         { label: 'TOTAL KANDIDAT', value: total.toLocaleString('id-ID'), sub: 'Kandidat terdata', color: PDF_C.indigo },
-        { label: 'DALAM PROSES', value: processing.toLocaleString('id-ID'), sub: total ? `${Math.round((processing / total) * 100)}% berjalan` : '-', color: PDF_C.blue },
-        { label: 'LOLOS / JOINT CRO', value: accepted.toLocaleString('id-ID'), sub: total ? `${Math.round((accepted / total) * 100)}% terkonversi` : '-', color: PDF_C.green },
+        { label: 'DALAM PROSES', value: processing.toLocaleString('id-ID'), sub: total ? `${fmtPct((processing / total) * 100)} berjalan` : '-', color: PDF_C.blue },
+        { label: 'LOLOS / JOINT CRO', value: accepted.toLocaleString('id-ID'), sub: total ? `${fmtPct((accepted / total) * 100)} terkonversi` : '-', color: PDF_C.green },
         { label: 'CABANG AKTIF', value: `${activeBranches} / ${BRANCHES.length}`, sub: 'Cabang memiliki data', color: PDF_C.violet },
         { label: 'RASIO LOLOS', value: rateLabel, sub: 'Lolos / total kandidat', color: PDF_C.amber }
       ];
@@ -2525,11 +2715,15 @@
             `Status progress terbanyak: ${topStatus ? topStatus[0] : '-'} (${topStatus ? topStatus[1] : 0} kandidat).`,
             `Rasio lolos keseluruhan ${rateLabel} dari ${total} kandidat.`
           ];
+      const pdfIssues = data.map((d) => getDateIssue(d)).filter(Boolean);
+      if (pdfIssues.length) {
+        insights.push(`Perlu diperiksa: ${pdfIssues.length} data bertanggal bermasalah (kosong / tidak valid / masa depan), tidak ikut tren bulanan.`);
+      }
       insights.forEach((line, i) => {
         setFill(PDF_C.indigo);
-        doc.circle(M + 8, 112 + i * 8.5 - 1.2, 1, 'F');
+        doc.circle(M + 8, 112 + i * 7.4 - 1.2, 1, 'F');
         setText(PDF_C.ink);
-        doc.text(pdfFit(doc, line, W - 2 * M - 24), M + 12, 112 + i * 8.5);
+        doc.text(pdfFit(doc, line, W - 2 * M - 24), M + 12, 112 + i * 7.4);
       });
 
       /* ---------- Slide 3: Kandidat per Cabang ---------- */
@@ -2775,7 +2969,7 @@
           doc.roundedRect(x + 6, y + 1.8, bw, 3.4, 1.2, 1.2, 'F');
           setText(PDF_C.muted);
           doc.setFont('helvetica', 'bold');
-          doc.text(`${n} (${((n / sumAll) * 100).toFixed(1).replace('.', ',')}%)`, x + pw - 6, y + 5, { align: 'right' });
+          doc.text(`${n} (${fmtPct((n / sumAll) * 100)})`, x + pw - 6, y + 5, { align: 'right' });
         });
       });
 
@@ -2787,7 +2981,7 @@
         const a = rows.filter((d) => isAcceptedResult(d.hasil)).length;
         const rj = rows.filter((d) => isRejectedResult(d.hasil)).length;
         const pr = rows.length - a - rj;
-        return [r.b, rows.length, pr, a, rj, rows.length ? ((a / rows.length) * 100).toFixed(1).replace('.', ',') + '%' : '-'];
+        return [r.b, rows.length, pr, a, rj, rows.length ? fmtPct((a / rows.length) * 100) : '-'];
       });
       summaryBody.push(['TOTAL', total, processing, accepted, rejected, rateLabel]);
       doc.autoTable({
@@ -2811,7 +3005,7 @@
       /* ---------- Slide 6+: Daftar Kandidat ---------- */
       doc.addPage();
       const candBody = data.length
-        ? data.map((d, i) => [i + 1, d.tanggal || '-', d.cabang || '-', d.bro || '-', d.source || '-', d.nama || '-', d.usia || '-', d.alamat || '-', d.noHp || '-', d.statusProgress || '-', d.hasil || '-', d.keterangan || ''])
+        ? data.map((d, i) => [i + 1, pdfDateCell(d), d.cabang || '-', d.bro || '-', d.source || '-', d.nama || '-', d.usia || '-', d.alamat || '-', d.noHp || '-', d.statusProgress || '-', d.hasil || '-', d.keterangan || ''])
         : [[{ content: 'Tidak ada data kandidat untuk filter yang dipilih.', colSpan: 12, styles: { halign: 'center' } }]];
       doc.autoTable({
         startY: 30,
@@ -2829,6 +3023,9 @@
         },
         willDrawPage: () => header('Daftar Kandidat', `${total} kandidat`),
         didParseCell: (h) => {
+          if (h.section === 'body' && h.column.index === 1 && typeof h.cell.raw === 'string' && h.cell.raw.includes('\n')) {
+            h.cell.styles.textColor = PDF_C.amber;
+          }
           if (h.section === 'body' && h.column.index === 10 && typeof h.cell.raw === 'string') {
             if (isAcceptedResult(h.cell.raw)) h.cell.styles.textColor = PDF_C.green;
             else if (isRejectedResult(h.cell.raw)) h.cell.styles.textColor = PDF_C.red;
